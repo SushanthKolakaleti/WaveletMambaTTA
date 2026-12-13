@@ -1,8 +1,8 @@
 arm: E3
 stage: I
-baseline: E1w
-description: "Spatial KL + wavelet DCR + entropy; direct wavelet variable U."
-variable: wavelet
+baseline: E1
+description: "Spatial KL + wavelet DCR + entropy; the embedding Z is the variable (direct latent, as E1)."
+variable: spatial
 compression: spatial
 contrastive: wavelet
 segmentation: entropy

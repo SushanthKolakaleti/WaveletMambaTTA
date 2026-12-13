@@ -1,6 +1,6 @@
 # Architecture: equations and code
 
-**Updated:** 2026-12-13 14:35 IST
+**Updated:** 2026-12-13 19:31 IST
 
 The equations follow the deck. Each row names the code that implements the equation.
 
@@ -76,7 +76,7 @@ under linearization. It does not hold exactly for Adam.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Variable of E2–E4 ("direct latent") | The Haar coefficients U | Stage II calls E4 "direct wavelet refinement" |
+| Variable of E2–E4 ("direct latent") | The embedding Z, as in E1. The subband terms use 𝒲(Z). Decided 2026-12-13 (experiments.md D1). | One component at a time: E1 → E2/E3/E4 changes only the loss |
 | Control for the change of variable | E1w: E1 objective, variable U | The deck asks for this control (slides 27, 82). It separates the variable change from the objective change. |
 | Linear adapter (E5) | in-proj → Linear(d, d) → zero out-proj, 67,648 parameters | Position-wise, no context. Parameter count near Mamba. |
 | CNN adapter (E6) | in-proj → 3×3 conv + GELU → zero out-proj, 75,840 parameters | Local context only. Parameter count near Mamba. |
