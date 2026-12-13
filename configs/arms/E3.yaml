@@ -1,0 +1,8 @@
+arm: E3
+stage: I
+baseline: E1w
+description: "Spatial KL + wavelet DCR + entropy; direct wavelet variable U."
+variable: wavelet
+compression: spatial
+contrastive: wavelet
+segmentation: entropy

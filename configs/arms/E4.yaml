@@ -1,0 +1,8 @@
+arm: E4
+stage: I and II
+baseline: E1w
+description: "Wavelet KL + wavelet DCR + entropy; direct wavelet variable U (direct wavelet refinement)."
+variable: wavelet
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy

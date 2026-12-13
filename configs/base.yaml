@@ -1,0 +1,53 @@
+# Starting configuration (deck slide "Starting Configuration"). Starting points, not tuned values.
+# Every arm file in configs/arms/ overrides the method switches below.
+
+backbone: medsam
+seeds: [0, 1, 2]                 # augmented-view seeds; results are the mean of three seeds
+prompts:                         # per dataset (conference protocol); override with --prompts
+  bkai: [pp, lp0.1, lp0.2, sp0.1, sp0.2]
+  fundus: [pp, lp0.1, lp0.2, sp0.1, sp0.2]
+  scgm: [pp]
+
+# --- method switches (set by each arm) ---
+variable: none                   # none | spatial | wavelet | module
+compression: none                # none | spatial | wavelet       (KL term)
+contrastive: none                # none | spatial | wavelet       (DCR term)
+segmentation: none               # none | entropy | reliable
+reliability_kl: false            # reliability-weighted subband KL (E15)
+reliability_dcr: false           # reliability-weighted subband DCR (E16)
+magnitude_preservation: true     # Z^_i = ||Z0_i|| Z~_i / ||Z~_i||
+refine_subbands: [LL, LH, HL, HH]  # subbands that receive a correction / are variables
+loss_subbands: [LL, LH, HL, HH]    # subbands that enter the wavelet CEB terms
+
+refiner:                         # used when variable = module
+  type: mamba                    # mamba | linear | cnn | lowrank
+  scan: multi                    # multi (4 directions) | uni (row-major forward)
+  hidden_dim: 32                 # d
+  d_state: 16
+  d_conv: 3
+  expand: 2
+  rank: 37                       # lowrank only: (1024 + 1024) x 37 = 75,776 parameters, matched to Mamba (76,448)
+  backend: torch                 # torch | mamba_ssm (needs the mamba-ssm package)
+
+# --- CEB ---
+kappa_e: 1024.0
+kappa_b: 10.0
+beta: 1.0                        # spatial compression strength
+beta_s: {LL: 1.0, LH: 1.0, HL: 1.0, HH: 1.0}
+subband_weights: {LL: 0.25, LH: 0.25, HL: 0.25, HH: 0.25}
+min_norm_ratio: 0.001            # exclude subband positions with norm < ratio x subband median (either view)
+reliability_eps: 1.0e-8
+
+# --- segmentation term ---
+lambda_em: 1.0e-4
+em_mode: fg
+alpha: 0.95
+lambda_r: null                   # NOT SET: tune on the BKAI training split before E17 / E18
+
+# --- optimization ---
+lr: 2.0e-3                       # Adam
+stopping:
+  adaptive: true
+  theta: 0.99
+  run: 3
+  t_max: 100

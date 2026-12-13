@@ -1,0 +1,11 @@
+arm: E6
+stage: II
+baseline: E4
+description: "CNN residual adapter: in-proj, one 3x3 conv + GELU, zero-init out-proj. Local spatial context. Same losses as E4."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+refiner:
+  type: cnn
+  scan: multi

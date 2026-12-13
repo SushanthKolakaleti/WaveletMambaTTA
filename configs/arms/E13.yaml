@@ -1,0 +1,9 @@
+arm: E13
+stage: III
+baseline: E9
+description: "HH-only refinement. Only subband HH receives a correction; the losses still use all four subbands. Refiner of E9 (replace it if Stage II selects another one)."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+refine_subbands: [HH]

@@ -1,0 +1,10 @@
+arm: E18
+stage: III
+baseline: E9
+description: "Complete framework. Reliability-weighted subband KL and DCR + L_RSEG."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: reliable
+reliability_kl: true
+reliability_dcr: true

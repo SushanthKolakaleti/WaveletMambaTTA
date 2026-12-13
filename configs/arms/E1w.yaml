@@ -1,0 +1,11 @@
+arm: E1w
+stage: I (control)
+baseline: E1
+description: >
+  Control. E1 objective unchanged (spatial KL + spatial DCR + entropy); the variable is the Haar
+  coefficients U instead of Z. Isolates the change of variable (Adam is not rotation invariant).
+  Suffix w = wavelet variable.
+variable: wavelet
+compression: spatial
+contrastive: spatial
+segmentation: entropy

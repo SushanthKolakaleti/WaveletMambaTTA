@@ -1,0 +1,13 @@
+torch>=2.1
+numpy
+scipy
+scikit-image
+pillow
+pyyaml
+pandas
+tabulate
+pytest
+# MedSAM code (segment_anything) is linked in third_party/MedSAM, see scripts/link_assets.sh.
+# Optional CUDA Mamba kernel (refiner.backend: mamba_ssm). The default plain-PyTorch block needs nothing:
+# mamba-ssm
+# causal-conv1d

@@ -1,0 +1,11 @@
+arm: E7
+stage: II
+baseline: E4
+description: "Low-rank residual adapter: R = A B^T (rank 37), input-independent, B = 0 at init. Same losses as E4."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+refiner:
+  type: lowrank
+  scan: multi

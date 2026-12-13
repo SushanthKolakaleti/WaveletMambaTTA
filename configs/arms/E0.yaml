@@ -1,0 +1,6 @@
+arm: E0
+stage: I
+baseline: null
+description: "Frozen MedSAM, no test-time adaptation."
+variable: none
+seeds: [0]                       # deterministic; one seed is enough

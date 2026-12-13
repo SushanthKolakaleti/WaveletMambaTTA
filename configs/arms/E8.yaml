@@ -1,0 +1,11 @@
+arm: E8
+stage: II
+baseline: E4
+description: "Unidirectional Mamba refiner (row-major forward scan only). Same losses as E4."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+refiner:
+  type: mamba
+  scan: uni

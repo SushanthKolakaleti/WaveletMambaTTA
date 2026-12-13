@@ -1,0 +1,8 @@
+arm: E14
+stage: III
+baseline: E9
+description: "All subbands refined. Same configuration as E9; reuse the E9 results, do not run it again."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy

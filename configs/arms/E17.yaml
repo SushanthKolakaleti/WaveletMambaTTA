@@ -1,0 +1,8 @@
+arm: E17
+stage: III
+baseline: E9
+description: "E9 with the reliable segmentation loss L_RSEG in place of the entropy term."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: reliable

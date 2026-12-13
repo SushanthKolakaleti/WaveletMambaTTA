@@ -1,0 +1,11 @@
+arm: E9
+stage: II
+baseline: E4
+description: "Multidirectional Mamba refiner (4 scans, shared parameters, averaged). Same losses as E4."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+refiner:
+  type: mamba
+  scan: multi

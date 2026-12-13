@@ -1,0 +1,9 @@
+arm: E15
+stage: III
+baseline: E9
+description: "E9 + reliability-weighted subband KL (weights r_i^s, fixed)."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+reliability_kl: true

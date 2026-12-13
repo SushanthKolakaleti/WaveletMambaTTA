@@ -1,0 +1,11 @@
+arm: E5
+stage: II
+baseline: E4
+description: "Linear residual adapter: in-proj, position-wise Linear(d, d), zero-init out-proj. No spatial context. Same losses as E4."
+variable: module
+compression: wavelet
+contrastive: wavelet
+segmentation: entropy
+refiner:
+  type: linear
+  scan: multi

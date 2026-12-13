@@ -1,0 +1,8 @@
+arm: E1
+stage: I
+baseline: E0
+description: "CEB-MedSAM (conference method, CBES). Spatial KL + spatial DCR + foreground entropy; the embedding Z is the variable."
+variable: spatial
+compression: spatial
+contrastive: spatial
+segmentation: entropy
