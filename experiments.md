@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-13 19:31 IST
+**Updated:** 2026-12-13 19:52 IST
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -77,6 +77,68 @@ Legend:
 - **E14**: all subbands corrected (= E9).
 - **E15–E17**: E9 plus one reliability component. **E18**: all three components.
 - **Target**: the fixed backward vMF directions that the CEB terms pull toward. **Steps**: adaptive stop or 100.
+
+### What each experiment does
+
+Every adapted arm runs the same loop on each test image:
+1. Encode the image x and its augmented view x′ once: Z⁰ = E(x), Z′ = E(x′).
+2. Change a variable so that the loss decreases. The loss pulls the refined embedding toward Z′ (CEB terms) and makes the mask confident (segmentation term).
+3. Decode the refined embedding with the frozen mask decoder after each step.
+4. Stop when the mask stops changing.
+
+The arms differ only in two things: what the variable is, and where the CEB terms are computed.
+
+**E0 — Frozen MedSAM.** The box goes into MedSAM and the mask comes out. Nothing is optimized. Every gain is measured against this mask.
+
+**E1 — CEB-MedSAM (conference method).** The variable is the embedding Z itself: 256 × 64 × 64 = 1,048,576 free values, initialized at Z⁰.
+- At each position i, the direction Z_i/‖Z_i‖ is the mean of a vMF distribution e_i, with κ_e = 1024.
+- The compression term L_KL pulls each direction toward the direction of the augmented embedding at the same position, Z′_i/‖Z′_i‖.
+- The contrastive term L_DCR draws a sample z_i from e_i. It asks z_i to match Z′_i better than every other position Z′_j, which keeps the positions distinct.
+- L_EM sharpens the confident foreground pixels.
+- Each value moves along its own gradient. The decoded embedding keeps the original norms ‖Z_i⁰‖.
+- Question: does this repository reproduce the conference numbers?
+
+**E1w — Control: wavelet variable.** The loss is the same as E1. The variables are the four Haar subbands U = 𝒲(Z) instead of Z. The Haar transform is a rotation, so plain gradient descent would give exactly E1. Adam scales each coordinate separately, so the result can differ.
+- Question: does a change of coordinates alone change the result? Any gain of E2–E4 must be larger than this effect.
+
+**E2 — Wavelet compression.** Same as E1, except that the compression term is computed inside each subband. Z is split into LL, LH, HL and HH (each 256 × 32 × 32). In each subband, every position is pulled toward the same position of the augmented subband V^s. The four subband terms are averaged with w_s = ¼. The contrastive term stays spatial.
+- Question: does compressing each frequency band separately help?
+
+**E3 — Wavelet contrastive refinement.** Same as E1, except that the contrastive term is computed inside each subband. A sample from subband s competes only with the other positions of the same subband of V, never with other subbands. The compression term stays spatial.
+- Question: does contrastive refinement per frequency band help?
+
+**E4 — Wavelet compression and contrastive refinement.** Both CEB terms are computed inside the subbands. The variable is still Z.
+- Question: does the full wavelet-domain CEB beat E1?
+- E4 is also the "direct wavelet refinement" baseline of Stage II.
+
+**E5–E9 — A module generates the correction.** The loss is the same as E4, but Z is no longer a free variable. A small module g_φ reads the four subbands of Z⁰ at every position (F_i = [U_i^LL; U_i^LH; U_i^HL; U_i^HH] ∈ ℝ^1024) and outputs a residual for each subband: Ũ = U + g_φ(U). The refined embedding is 𝒲⁻¹(Ũ). The last layer of g_φ starts at zero, so step 0 gives exactly the frozen MedSAM mask. Only φ (about 76 K values) is optimized, and φ is reset for every image. Because one φ makes every correction, the corrections of neighbouring positions and of the four subbands move together.
+- **E5 — Linear adapter.** Projects 1024 → 32, applies one linear map, and projects back. Each position is corrected from its own four subband vectors only, with no spatial context.
+- **E6 — CNN adapter.** Same as E5, with a 3 × 3 convolution in place of the linear map. Each correction also sees its 8 neighbours (local context).
+- **E7 — Low-rank adapter.** The correction is a fixed rank-37 matrix A Bᵀ that does not depend on the input. It tests whether fewer free values alone explain any gain.
+- **E8 — Unidirectional Mamba.** A selective state-space block reads the 32 × 32 grid as one sequence, row by row. Each correction can use the context of all earlier positions, and the block decides at each position how much context to keep.
+- **E9 — Multidirectional Mamba.** The same block reads the grid in four orders (rows forward and back, columns forward and back) with shared weights, and the four outputs are averaged. Every position then sees context from every side. This is the proposed refiner.
+- Question: does the Mamba-generated correction beat direct optimization (E4) and the simpler adapters?
+
+**E10–E13 — One subband only.** These are E14 with the correction applied to one subband only: LL (E10, the coarse content), LH (E11), HL (E12) or HH (E13, diagonal detail). The other three subbands stay at their frozen values. The loss still uses all four subbands.
+- Question: which frequency band needs the correction?
+
+**E14 — All subbands.** The same configuration as E9, so it reuses the E9 results. It is the reference of E10–E13.
+
+**E15 — Reliability-weighted compression.** E9, but each position's KL term gets a weight r_i^s = 2ab/(a² + b² + ε), where a and b are the magnitudes of that subband vector in Z⁰ and in Z′. The weight is 1 when the two views agree in magnitude and near 0 when they do not. Unreliable coefficients therefore pull less. The weights are fixed before the optimization.
+- Question: does down-weighting view-dependent coefficients help the compression term?
+
+**E16 — Reliability-weighted contrastive refinement.** E9 with the same weights r_i^s on the per-position contrastive terms.
+- Question: does the same weighting help the contrastive term?
+
+**E17 — Reliable segmentation loss.** E9, with L_EM replaced by L_RSEG. The frozen decoder predicts twice: P⁰ from Z⁰ and P′ from Z′.
+- Pixels that both views call foreground (both ≥ 0.95) are pushed to stay foreground.
+- Pixels that both views call background (both ≤ 0.05) are pushed to stay background.
+- Each pixel is weighted by the agreement 1 − |P⁰ − P′|.
+- Unlike L_EM, this loss also protects background, so a loose box should no longer grow the mask.
+- Question: does it close the loose-box gap (the conference method was 0.9–2.3 points below E0)?
+
+**E18 — Complete framework.** E9 with all three reliability components: the weighted compression (E15), the weighted contrastive term (E16) and L_RSEG (E17).
+- Question: does the full method beat E9, E1 and E0?
 
 ---
 
