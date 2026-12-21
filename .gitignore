@@ -1,12 +1,12 @@
 # Large or licensed assets: local links only (scripts/link_assets.sh)
-datasets/
-checkpoints/
-third_party/
+/datasets/
+/checkpoints/
+/third_party/
 *.pth
 *.pt
 
 # Raw run outputs stay local; copy the summary tables of a finished run into results/<arm>/
-outputs/
+/outputs/
 
 __pycache__/
 .pytest_cache/
