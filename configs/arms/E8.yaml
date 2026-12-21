@@ -9,3 +9,4 @@ segmentation: entropy
 refiner:
   type: mamba
   scan: uni
+lr: 0.0005  # tuned on the BKAI training split (tuning_lr.csv)
