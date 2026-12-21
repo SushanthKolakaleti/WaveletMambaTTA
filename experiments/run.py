@@ -30,8 +30,9 @@ from wmtta.datasets.prompts import perturb_box  # noqa: E402
 from wmtta.evaluation.metrics import all_metrics  # noqa: E402
 from wmtta.utils import OUTPUTS, load_config, stable_seed  # noqa: E402
 
-FIELDS = ["dataset", "backbone", "arm", "domain", "image", "structure", "prompt", "seed", "stop_step",
-          "dice", "iou", "asd", "hd95", "ece", "brier", "seconds", "peak_mem_mb", "trainable_params"]
+FIELDS = ["dataset", "split", "backbone", "arm", "domain", "image", "structure", "prompt", "seed", "checkpoint",
+          "stop_step", "dice", "iou", "asd", "hd95", "ece", "brier", "fn_pct", "fp_pct", "dz_cos",
+          "d_LL", "d_LH", "d_HL", "d_HH", "seconds", "peak_mem_mb", "trainable_params"]
 
 
 def parse_overrides(items):
@@ -50,6 +51,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arm", required=True, help="arm ID (configs/arms/<ID>.yaml) or a path to a YAML file")
     parser.add_argument("--dataset", choices=("bkai", "fundus", "scgm"), required=True)
+    parser.add_argument("--split", default="test", help="bkai: test or train (tuning); fundus: test")
     parser.add_argument("--backbone", default=None)
     parser.add_argument("--seeds", default=None, help="comma list; default from the config")
     parser.add_argument("--prompts", default=None, help="comma list; default from the config")
@@ -84,7 +86,7 @@ def main():
     backbone = build_backbone(cfg["backbone"], args.device)
     needs_view = cfg["variable"] != "none"
     start = time.time()
-    for count, (domain, name, image, targets, box_fn) in enumerate(get_samples(args.dataset), start=1):
+    for count, (domain, name, image, targets, box_fn) in enumerate(get_samples(args.dataset, args.split), start=1):
         if args.limit and count > args.limit:
             break
         height, width = image.shape[:2]
@@ -113,12 +115,17 @@ def main():
                                    torch.Generator(device=z0.device).manual_seed(rs), height, width,
                                    init_seed=stable_seed(seed, name, structure, prompt, "phi"))
                     seconds = time.time() - tick
-                    metrics = all_metrics(result["prob"].float().cpu().numpy(), gt)
-                    writer.writerow(dict(dataset=args.dataset, backbone=cfg["backbone"], arm=cfg["arm"], domain=domain,
-                                         image=name, structure=structure, prompt=prompt, seed=seed,
-                                         stop_step=result["stop_step"], seconds=round(seconds, 3),
-                                         peak_mem_mb=round(torch.cuda.max_memory_allocated() / 2**20, 1),
-                                         trainable_params=result["trainable_params"], **metrics))
+                    common = dict(dataset=args.dataset, split=args.split, backbone=cfg["backbone"], arm=cfg["arm"],
+                                  domain=domain, image=name, structure=structure, prompt=prompt, seed=seed,
+                                  seconds=round(seconds, 3),
+                                  peak_mem_mb=round(torch.cuda.max_memory_allocated() / 2**20, 1),
+                                  trainable_params=result["trainable_params"], **result["change"])
+                    # Fixed-step check: one row per recorded step. Normal run: one row at the stop step.
+                    snapshots = sorted(result["probs_at"].items()) or [("", result["prob"])]
+                    for checkpoint, prob in snapshots:
+                        step = checkpoint if checkpoint != "" else result["stop_step"]
+                        writer.writerow(common | dict(checkpoint=checkpoint, stop_step=step,
+                                                      **all_metrics(prob.float().cpu().numpy(), gt)))
         handle.flush()
         if count % 10 == 0:
             print(f"{count} images, {time.time() - start:.0f}s", flush=True)
