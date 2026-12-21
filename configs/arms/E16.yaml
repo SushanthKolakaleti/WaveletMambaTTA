@@ -7,3 +7,4 @@ compression: wavelet
 contrastive: wavelet
 segmentation: entropy
 reliability_dcr: true
+lr: 0.002  # lr of E9
