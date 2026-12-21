@@ -62,12 +62,29 @@ def _wavelet_reference(cfg, z0, z_view):
     return ref
 
 
+@torch.no_grad()
+def embedding_change(final, z0):
+    """How far the decoded embedding moved from Z^0.
+
+    dz_cos = mean_i (1 - cos(Z^_i, Z^0_i)) over the H x W positions;
+    d_s    = ||W(Z^)^s - W(Z^0)^s||_F / ||W(Z^0)^s||_F for each subband s.
+    """
+    out = {"dz_cos": float((1 - F.cosine_similarity(final, z0, dim=1)).mean())}
+    for s, b_final, b_0 in zip(SUBBANDS, dwt_haar(final), dwt_haar(z0)):
+        out[f"d_{s}"] = float((b_final - b_0).norm() / b_0.norm().clamp_min(1e-12))
+    return out
+
+
 def adapt(backbone, z0, z_view, boxes, cfg, rng, generator, height, width, init_seed=0):
-    """Give {"stop_step", "prob", "trainable_params"}."""
+    """Give {"stop_step", "prob", "trainable_params", "change", "probs_at"}.
+
+    probs_at: {step: probability map} for the steps in cfg["stopping"]["record_steps"] (fixed-step checks).
+    """
     variable = build_variable(cfg, z0, init_seed)
     params = [p for p in variable.parameters() if p.requires_grad]
     if not params:
-        return {"stop_step": 0, "prob": predict_prob(backbone, z0, boxes, height, width), "trainable_params": 0}
+        return {"stop_step": 0, "prob": predict_prob(backbone, z0, boxes, height, width), "trainable_params": 0,
+                "change": embedding_change(z0, z0), "probs_at": {}}
 
     kappa_e, kappa_b, beta = cfg["kappa_e"], cfg["kappa_b"], cfg["beta"]
     compression, contrastive, segmentation = cfg["compression"], cfg["contrastive"], cfg["segmentation"]
@@ -89,6 +106,8 @@ def adapt(backbone, z0, z_view, boxes, cfg, rng, generator, height, width, init_
     optimizer = torch.optim.Adam(params, lr=cfg["lr"])
     stop_cfg = cfg["stopping"]
     stopper = AdaptiveStopping(stop_cfg["theta"], stop_cfg["run"], stop_cfg["adaptive"])
+    record = set(stop_cfg.get("record_steps") or [])
+    probs_at = {}
     prob = predict_prob(backbone, z0, boxes, height, width)
     previous = prob > 0.5
     step = 0
@@ -130,9 +149,14 @@ def adapt(backbone, z0, z_view, boxes, cfg, rng, generator, height, width, init_
         optimizer.step()
         with torch.no_grad():
             prob = predict_prob(backbone, decode(variable()[0]), boxes, height, width)
+        if step in record:
+            probs_at[step] = prob
         current = prob > 0.5
         stop = stopper.update(current, previous)
         previous = current
         if stop:
             break
-    return {"stop_step": step, "prob": prob, "trainable_params": count_parameters(variable)}
+    with torch.no_grad():
+        final = decode(variable()[0])
+    return {"stop_step": step, "prob": prob, "trainable_params": count_parameters(variable),
+            "change": embedding_change(final, z0), "probs_at": probs_at}

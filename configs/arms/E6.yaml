@@ -9,3 +9,4 @@ segmentation: entropy
 refiner:
   type: cnn
   scan: multi
+lr: 0.002  # tuned on the BKAI training split (tuning_lr.csv)

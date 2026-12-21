@@ -1,0 +1,115 @@
+{
+  "backbone": "medsam",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "prompts": {
+    "bkai": [
+      "pp",
+      "lp0.1",
+      "lp0.2",
+      "sp0.1",
+      "sp0.2"
+    ],
+    "fundus": [
+      "pp",
+      "lp0.1",
+      "lp0.2",
+      "sp0.1",
+      "sp0.2"
+    ],
+    "scgm": [
+      "pp"
+    ]
+  },
+  "variable": "module",
+  "compression": "wavelet",
+  "contrastive": "wavelet",
+  "segmentation": "entropy",
+  "reliability_kl": false,
+  "reliability_dcr": false,
+  "magnitude_preservation": true,
+  "refine_subbands": [
+    "LL",
+    "LH",
+    "HL",
+    "HH"
+  ],
+  "loss_subbands": [
+    "LL",
+    "LH",
+    "HL",
+    "HH"
+  ],
+  "refiner": {
+    "type": "cnn",
+    "scan": "multi",
+    "hidden_dim": 32,
+    "d_state": 16,
+    "d_conv": 3,
+    "expand": 2,
+    "rank": 37,
+    "backend": "torch"
+  },
+  "kappa_e": 1024.0,
+  "kappa_b": 10.0,
+  "beta": 1.0,
+  "beta_s": {
+    "LL": 1.0,
+    "LH": 1.0,
+    "HL": 1.0,
+    "HH": 1.0
+  },
+  "subband_weights": {
+    "LL": 0.25,
+    "LH": 0.25,
+    "HL": 0.25,
+    "HH": 0.25
+  },
+  "min_norm_ratio": 0.001,
+  "reliability_eps": 1e-08,
+  "lambda_em": 0.0001,
+  "em_mode": "fg",
+  "alpha": 0.95,
+  "lambda_r": null,
+  "lr": 0.002,
+  "stopping": {
+    "adaptive": true,
+    "theta": 0.99,
+    "run": 3,
+    "t_max": 100
+  },
+  "arm": "E6",
+  "stage": "II",
+  "baseline": "E4",
+  "description": "CNN residual adapter: in-proj, one 3x3 conv + GELU, zero-init out-proj. Local spatial context. Same losses as E4.",
+  "run": {
+    "arm": "E6",
+    "dataset": "bkai",
+    "split": "test",
+    "backbone": null,
+    "seeds": null,
+    "prompts": null,
+    "limit": null,
+    "set": [
+      "lr=0.002"
+    ],
+    "tag": "E6_medsam_bkai",
+    "resume": true,
+    "device": "cuda"
+  },
+  "seeds_used": [
+    0,
+    1,
+    2
+  ],
+  "prompts_used": [
+    "pp",
+    "lp0.1",
+    "lp0.2",
+    "sp0.1",
+    "sp0.2"
+  ]
+}
