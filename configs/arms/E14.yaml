@@ -6,3 +6,4 @@ variable: module
 compression: wavelet
 contrastive: wavelet
 segmentation: entropy
+lr: 0.002  # lr of E9
