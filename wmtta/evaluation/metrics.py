@@ -3,6 +3,7 @@
     Dice  = 2 |M ∩ G| / (|M| + |G|)            IoU = |M ∩ G| / |M ∪ G|
     ASD   = mean symmetric surface distance     HD95 = 95th percentile of the same distances (pixels)
     Brier = mean_p (P_p - G_p)^2
+    FN%   = 100 |G \\ M| / |G| (missed foreground)    FP% = 100 |M \\ G| / |G| (extra foreground)
     ECE   = sum_k |B_k|/N |acc(B_k) - conf(B_k)|, 15 equal-width bins of conf = max(P, 1 - P)
 """
 import numpy as np
@@ -55,5 +56,7 @@ def all_metrics(prob, target):
     """prob: native-size probability (numpy float); target: bool mask."""
     mask = prob > 0.5
     asd, hd95 = surface_metrics(mask, target)
+    size = max(int(target.sum()), 1)
     return {"dice": 100 * dice(mask, target), "iou": 100 * iou(mask, target), "asd": asd, "hd95": hd95,
-            "ece": ece(prob, target), "brier": brier(prob, target)}
+            "ece": ece(prob, target), "brier": brier(prob, target),
+            "fn_pct": 100 * float((~mask & target).sum()) / size, "fp_pct": 100 * float((mask & ~target).sum()) / size}
