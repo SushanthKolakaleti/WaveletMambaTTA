@@ -6,3 +6,5 @@ variable: module
 compression: wavelet
 contrastive: wavelet
 segmentation: reliable
+lr: 0.002  # lr of E9
+lambda_r: 3.0  # tuned on the BKAI training split (tuning_lambda_r.csv)
