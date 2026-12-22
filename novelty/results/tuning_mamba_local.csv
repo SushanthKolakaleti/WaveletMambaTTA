@@ -1,0 +1,4 @@
+refiner,lr,val_dice
+mamba_local,0.0003,95.87304145864074
+mamba_local,0.001,96.03896676446726
+mamba_local,0.003,96.01059545832003

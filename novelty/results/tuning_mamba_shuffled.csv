@@ -1,0 +1,4 @@
+refiner,lr,val_dice
+mamba_shuffled,0.0003,95.88422162548115
+mamba_shuffled,0.001,96.03043148497504
+mamba_shuffled,0.003,96.06067679970232

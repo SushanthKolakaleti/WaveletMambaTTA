@@ -1,0 +1,2 @@
+refiner,lr,val_dice
+frozen,0,78.19521478220588
