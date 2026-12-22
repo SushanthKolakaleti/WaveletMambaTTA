@@ -1,12 +1,42 @@
 # Experiments
 
-**Updated:** 2026-12-13 19:52 IST
+**Updated:** 2026-12-22 15:34 IST (flow of experiments and motives added: Section 0)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
 
 Arm IDs follow the deck (E0–E18). They are not the IDs of `../LatentCompression/experiments.md`.
 E1 is the journal name for CBES, the method arm of LatentCompression E12 (the conference method).
+
+---
+
+## 0. Flow of experiments
+
+*Added 2026-12-22 15:34 IST.* All results are BKAI test (200 images, 5 prompts, 3 seeds), mean Dice over the
+5 prompts. Fundus and SCGM have not run yet. Each step lists its result and the motive for the next step.
+
+| # | Step | Where | Question | Result | Motive for the next step |
+|---|---|---|---|---|---|
+| 1 | Stage 0 | branches E0, E1 | Does this repository reproduce the conference method? | Yes. E0 78.72, E1 81.93 (+3.21 over E0), equal to the stored CBES rows. | E1 is the baseline of Stage I. |
+| 2 | Stage I | branches E1w, E2, E3, E4 | Does wavelet-domain CEB beat E1? | No. E1w 82.00, E2 81.90, E3 82.00, E4 81.95; every gain over E1 is below 0.1 point. E4t (E4 at lr 5 × 10⁻³) 82.79, but −3.77 on lp0.2, so it fails the per-prompt rule. | The objective alone gives no gain. Test whether a structured refiner does (Stage II). |
+| 3 | Stage II | branches E5–E9 | Does a Mamba-generated correction beat direct refinement (E4)? | No. E5 79.28, E6 78.90, E7 80.83, E8 78.72, E9 78.73. Every refiner is below E4; E9 equals E0. | Run Stage III as planned, and find out why E9 does nothing. |
+| 4 | Stage III | branches E10–E18 | Which subband needs the correction? Do the reliability parts help? | E10–E16 78.71–78.74 (they build on E9, so they inherit its failure). E17 and E18 80.09. | The question of Stage III cannot be answered while E9 equals E0. |
+| 5 | Mamba diagnostic | branch E9, `results/E9/mamba_diagnostic/` | Why does E9 not change the mask? | The Mamba output is too weak at the start (feature norm 0.013, linear 0.63). The adaptive stop ends the run after about 3 steps. A LayerNorm on the mixer output raises the stop step from 3.2 to 18.5. | With the refiner fixed, does Mamba then help? This is a check of the claim, not a variation of the method. |
+| 6 | Novelty checks H1–H3 | separate worktrees, branches `H1(…)`, `H2(…)`, `H3(…)`, folder `novelty/` | Is the claim "Mamba uses spatial context to correct the latent" true? Three hypotheses, one per branch. | H1 (supervised refiners trained across images, with LayerNorm): mamba 95.40, linear 95.48, mamba_local 95.47. Not supported. H2 (same refiner, only the guidance changes): second-view guidance 76.85; guidance from the GT-corrected latent 82.66 (+5.81, CI [4.55, 7.15]). The second view repeats 98.9% of the missed pixels and 94.9% of the extra pixels of frozen MedSAM. H3 (equal conditions, lr 5 × 10⁻³): mamba 79.94, linear 80.13 (−0.19, CI [−0.27, −0.10]). Not supported. | The bottleneck is the guidance signal (the loss), not the architecture. Test losses that give a corrective signal. |
+| 7 | Loss pre-checks | worktree `WaveletMambaTTA_losses/L`, branch `L(Corrective-loss-candidates)`, folder `losscheck/` | Do candidate losses A–D give a signal that does not repeat the frozen errors? | 100 train images × 5 prompts. Only B passes both pre-check rules. A, B and D consensus targets beat frozen by +0.27 to +0.35 only, and none improves sp0.2. CEB points toward the GT gradient in 66% of cases; A 41%, B 52%, C 32%, D 54%. Details: `losscheck/PRECHECK_REPORT.md`. | B is the only candidate worth a test. Run Option 2. |
+| 8 | Option 2 (running, started 2026-12-22 15:27) | same worktree, `run_option2.sh` | Does B add to CEB? | — | — |
+| 9 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+
+Legend:
+- **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
+- **E4t**: E4 with lr 5 × 10⁻³ (suffix **t** = tuned lr), from the Stage II lr sweep.
+- **mamba / linear / cnn**: the refiner g_φ of E9, E5 and E6, with a LayerNorm on the mixer output.
+- **mamba_local**: mamba with each position read as its own length-1 sequence. It has the same weights but no spatial context.
+- **mamba_shuffled**: mamba that scans the positions in a random order.
+- **Guidance (H2)**: the target the loss pulls toward. **second_view** = the augmented view Z′ (as E9). **corrected** = a latent Z* optimized toward the GT mask.
+- **A–D**: A = prompt-consistency loss (perturbed boxes), B = geometric-view consistency loss (flips and zoom), C = CRF-like image-evidence pairwise loss, D = confident pseudo-label loss.
+- **L1** = CEB only (equals E1). **L1B** = CEB + w · B, with w chosen on the training data.
+- **Missed pixels** = false negatives (FN); **extra pixels** = false positives (FP).
 
 ---
 
@@ -251,6 +281,11 @@ If a simpler adapter ties E9, report that, and use the cheaper refiner in Stage 
 ---
 
 ## 9. Run order and branches
+
+*Note 2026-12-22 15:34 IST:* the branches were created with the names `<Arm>(<short description>)`, for example
+`E9(Multidirectional-Mamba)`. The `exp/…` names below are the original plan. The Stage II lr sweep and the
+fixed-step check are on the E4 branch (`results/E4/tuning_lr.csv`, `fixed_steps.csv`). Steps 5–8 of Section 0
+are not in this table: they use separate worktrees.
 
 | # | Branch | Arms | Data | Starts after |
 |---|---|---|---|---|
