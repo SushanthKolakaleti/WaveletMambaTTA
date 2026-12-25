@@ -1,0 +1,16 @@
+target,metric,pp,lp0.1,lp0.2,sp0.1,sp0.2
+V1_proto,dice,88.58,85.64,79.62,89.15,89.1
+V2_expand,dice,91.76,75.62,61.66,97.22,77.85
+V3_both,dice,95.72,93.17,87.15,94.04,75.16
+frozen,dice,97.03,96.88,91.75,69.2,37.94
+V1_proto,recovered,37.62,32.3,26.17,78.54,83.09
+V2_expand,recovered,68.09,81.04,70.95,91.17,53.05
+V3_both,recovered,28.71,28.12,19.84,76.23,49.04
+frozen,recovered,0.0,0.0,0.0,0.0,0.0
+V1_proto,added_fp,24.64,34.41,43.89,13.65,6.62
+V2_expand,added_fp,15.37,63.78,113.62,1.75,0.07
+V3_both,added_fp,4.27,9.81,13.33,0.73,0.03
+frozen,added_fp,0.0,0.0,0.0,0.0,0.0
+V1_proto,precision,14.86,8.1,3.82,78.03,91.31
+V2_expand,precision,26.11,6.19,1.54,95.77,99.84
+V3_both,precision,34.97,17.7,8.86,97.6,99.91

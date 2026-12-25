@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 11:38 IST (T4 entry)
+**Updated:** 2026-12-25 11:48 IST (T5 entry)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -29,7 +29,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 10 | T2: oracle latent optimization | branch `T2(Oracle-latent-optimization)`, folder `diagnostics/` | Can the frozen decoder give the correct mask from some embedding, for every box? | Yes: Z optimized with the GT loss reaches 98.08 on every prompt (frozen 78.59), and recovers the polyp outside a shrunk box (missed pixels outside the box 51.17% → 2.01% on sp0.2). Shrunk boxes need a large change (d_rel 0.50 vs 0.13 for pp). The Adam oracle correction is spread over the grid and has rank90 72–122 (> 33). | Test the loss terms against this oracle direction (T3). |
 | 11 | T3: loss direction analysis | branch `T3(Loss-direction-analysis)`, folder `diagnostics/` | Do the label-free terms push Z toward the T2 correction? | No. KL and DCR (spatial and wavelet) are blind to the mask (cos with the GT gradient 0.000; a 2% step changes P by < 0.003); DCR points away from the oracle in 94% of cases and dominates E1. em and rseg move the mask but raise P on missed and extra pixels alike (em +0.151 / +0.140). The terms do not conflict. | The objective is the broken link. Check that the refiner learns a supervised correction (T4), then design a term that separates missed foreground from background (T5). |
 | 12 | T4: supervised refiner test | branch `T4(Supervised-refiner-test)`, folder `diagnostics/` | With a correct per-image signal, does the refiner reach what direct optimization reaches? | Yes: with the GT mask loss every refiner reaches 98.07 (direct 98.08) on every prompt, and faster (step 10: mamba +2.93 over direct). No refiner copies the exact T2 latent (e_lat 0.61–0.78), but each finds another correction with the same mask. Mamba has no advantage over linear. | Refiner and latent are capable; the objective is the bottleneck. Design a label-free term for missed foreground (T5). |
-| 13 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 13 | T5: label-free target for missed foreground (pre-check) | branch `T5(Missed-foreground-objective)`, folder `diagnostics/` | Is there a label-free target that adds missed polyp without adding extra pixels? | No target passed. The embedding-prototype target recovers 83% of missed pixels on sp0.2 with 91% precision (37.94 → 89.10), but adds wrong labels on perfect and loose boxes (pp −8.45). A gate (edge occupancy) chosen on images 0–99 fails on held-out images 100–199 (pp −0.91; sp0.2 +6.72). No objective was run. | Find a label-free gate that detects a box cutting the polyp (pre-check on new held-out images). |
+| 14 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -403,6 +404,57 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 11:38 IST — T5: label-free target for missed foreground (pre-check)
+
+Branch `T5(Missed-foreground-objective)`, folder `diagnostics/`. Report: `diagnostics/T5_REPORT.md`.
+
+**Why this experiment.** T1–T4 placed the bottleneck in the objective: the refiner and the latent can carry the
+correction, but no label-free term finds the missed polyp (T3). A new term needs a label-free target that marks
+missed foreground and leaves true background alone. The target is checked offline against GT before any objective runs.
+
+**The experiment.** Step 1: BKAI training images 0–99, 5 prompts (500 cases). Label-free targets from frozen MedSAM:
+
+| Target | Definition |
+|---|---|
+| V1 proto | M⁰ ∪ proto; proto_i = [cos(z_i, f) > cos(z_i, q)] inside b expanded by 50%; f = mean unit embedding where P⁰ ≥ 0.95, q = where P⁰ ≤ 0.05 outside b expanded by 50% |
+| V2 expand | M⁰ ∪ M_exp; M_exp = frozen mask from b with each side out by 20% |
+| V3 both | M⁰ ∪ (M_exp ∩ proto) |
+| V4 gated | M⁰ ∪ proto if e > τ, else M⁰; e = share of the border of b covered by M⁰ |
+
+Legend: M⁰ = frozen mask from the given box b; z_i = unit vectors of Z⁰ on the 64 × 64 grid.
+Rule (fixed before the run): (a) Dice above frozen on sp0.1 and sp0.2 (CI > 0); (b) at most 0.5 below frozen on pp,
+lp0.1, lp0.2. Step 2 (V4): τ chosen on images 0–99, the rule applied on images 100–199 only.
+
+**Results.** Step 1 (images 0–99):
+
+| Target | pp | lp0.1 | lp0.2 | sp0.1 | sp0.2 | Mean | Rule |
+|---|---|---|---|---|---|---|---|
+| frozen | 97.03 | 96.88 | 91.75 | 69.20 | 37.94 | 78.56 | — |
+| V1 proto | 88.58 | 85.64 | 79.62 | 89.15 | 89.10 | 86.42 | fails (b) |
+| V2 expand | 91.76 | 75.62 | 61.66 | 97.22 | 77.85 | 80.82 | fails (b) |
+| V3 both | 95.72 | 93.17 | 87.15 | 94.04 | 75.16 | 89.05 | fails (b) |
+
+V1 on sp0.2: 83.1% of the missed pixels recovered, 91.3% of its new labels are polyp. On pp and lp0.2: precision
+14.9% and 3.8%.
+
+Step 2 (V4, τ = 0.05, held-out images 100–199):
+
+| Prompt | Frozen | V4 | Gain | 95% CI | Gate on |
+|---|---|---|---|---|---|
+| pp | 96.88 | 95.96 | −0.91 | [−1.58, −0.37] | 20% |
+| lp0.1 | 96.63 | 96.45 | −0.17 | [−0.51, 0.00] | 3% |
+| lp0.2 | 90.85 | 90.36 | −0.49 | [−1.22, −0.01] | 5% |
+| sp0.1 | 70.45 | 75.72 | +5.27 | [+3.70, +7.04] | 38% |
+| sp0.2 | 37.89 | 44.61 | +6.72 | [+3.66, +10.08] | 18% |
+
+Answer: **no target passed, so no T5 objective was run.**
+- The prototype test is a strong label-free signal for missed polyp when the box cuts the object.
+- The missing piece is a label-free decision of when to use it. Edge occupancy fails: on shrunk boxes the frozen
+  mask usually stays inside the box (median e on sp0.2 = 0).
+- `t5_objective.py` (E1 or the Mamba refiner + w · L_MR) is written but not run and not committed.
+
+Next: pre-check other gates on new held-out images (training images 200–299).
 
 ### 2026-12-25 11:30 IST — T4: supervised refiner test
 

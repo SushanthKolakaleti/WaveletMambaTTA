@@ -139,7 +139,7 @@ def cases(backbone, split, prompts, seeds, limit=None, start=0, shard=0, shards=
                           for k, b in enumerate(box_fn(gt))]
                 boxes = [backbone.box_transform(b, height, width) for b in native]
                 yield {"image": name, "structure": structure, "prompt": prompt, "gt": gt.astype(bool), "z0": z0,
-                       "views": views, "boxes": boxes, "native_boxes": native, "h": height, "w": width}
+                       "views": views, "boxes": boxes, "native_boxes": native, "h": height, "w": width, "index": n}
 
 
 def adapt(backbone, case, seed, name, lr, target=None, supervised=False, t_max=100, stop=True, record=()):
