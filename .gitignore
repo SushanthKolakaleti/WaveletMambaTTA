@@ -13,3 +13,6 @@ __pycache__/
 .claude/
 .vscode/
 *.code-workspace
+
+# Paper drafts and the author kit: not tracked for now
+/paper/
