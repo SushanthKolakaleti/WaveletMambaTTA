@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 10:58 IST (T3 entry)
+**Updated:** 2026-12-25 11:38 IST (T4 entry)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -28,7 +28,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 9 | T1: architecture compatibility | branch `T1(Mamba-architecture-compatibility)`, folder `diagnostics/` | Can the refiner carry a correction at all, given a correct (GT) signal? | Yes for mamba with LayerNorm: the signal reaches every part by step 2, sp0.2 rises from 37.57 to 91.50 in 10 GT steps, and the correction stays inside the region (error 0.018, 0.7% leak; linear leaks 10%). Limit: every correction lies in a ≤ 33-dimensional subspace per position. | Measure the correction MedSAM needs (T2, oracle on Z), including its rank. |
 | 10 | T2: oracle latent optimization | branch `T2(Oracle-latent-optimization)`, folder `diagnostics/` | Can the frozen decoder give the correct mask from some embedding, for every box? | Yes: Z optimized with the GT loss reaches 98.08 on every prompt (frozen 78.59), and recovers the polyp outside a shrunk box (missed pixels outside the box 51.17% → 2.01% on sp0.2). Shrunk boxes need a large change (d_rel 0.50 vs 0.13 for pp). The Adam oracle correction is spread over the grid and has rank90 72–122 (> 33). | Test the loss terms against this oracle direction (T3). |
 | 11 | T3: loss direction analysis | branch `T3(Loss-direction-analysis)`, folder `diagnostics/` | Do the label-free terms push Z toward the T2 correction? | No. KL and DCR (spatial and wavelet) are blind to the mask (cos with the GT gradient 0.000; a 2% step changes P by < 0.003); DCR points away from the oracle in 94% of cases and dominates E1. em and rseg move the mask but raise P on missed and extra pixels alike (em +0.151 / +0.140). The terms do not conflict. | The objective is the broken link. Check that the refiner learns a supervised correction (T4), then design a term that separates missed foreground from background (T5). |
-| 12 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 12 | T4: supervised refiner test | branch `T4(Supervised-refiner-test)`, folder `diagnostics/` | With a correct per-image signal, does the refiner reach what direct optimization reaches? | Yes: with the GT mask loss every refiner reaches 98.07 (direct 98.08) on every prompt, and faster (step 10: mamba +2.93 over direct). No refiner copies the exact T2 latent (e_lat 0.61–0.78), but each finds another correction with the same mask. Mamba has no advantage over linear. | Refiner and latent are capable; the objective is the bottleneck. Design a label-free term for missed foreground (T5). |
+| 13 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -402,6 +403,52 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 11:30 IST — T4: supervised refiner test
+
+Branch `T4(Supervised-refiner-test)`, folder `diagnostics/`. Report: `diagnostics/T4_REPORT.md`.
+
+**Why this experiment.** T2 showed that direct optimization of Z reaches the correct mask on every prompt; T3 showed
+that the label-free terms do not point there. T4 checks the refiner with a correct per-image signal: does the Mamba
+refiner reach what direct optimization reaches? It also checks whether the refiner can copy the exact T2 correction,
+whose rank (72–122) exceeds the ≤ 33 dimensions of a refiner output.
+
+**The experiment.** The 250 T2 cases. Adam lr 5 × 10⁻³, 100 fixed steps, variable reset per image.
+
+| Arm ID (variable / signal) | Baseline | What changed | Target | What updates | Steps | What carries forward |
+|---|---|---|---|---|---|---|
+| direct / mask | — | Z with the GT mask loss | GT mask | Z | 100 fixed | nothing |
+| mamba / mask | direct / mask | E9 refiner + LayerNorm | GT mask | φ (76,448) | 100 fixed | nothing |
+| mamba_original / mask | mamba / mask | E9 refiner, no LayerNorm | GT mask | φ | 100 fixed | nothing |
+| linear / mask | mamba / mask | linear refiner + LayerNorm | GT mask | φ (76,120) | 100 fixed | nothing |
+| refiners / latent | the same refiner / mask | copy the T2 embedding | Z* | φ | 100 fixed | nothing |
+
+Legend: mask signal L = BCE(P, G) + 1 − 2ΣPG/(ΣP + ΣG); latent signal L = ‖𝒲(Ẑ) − 𝒲(Z*)‖²/‖𝒲(Z*) − 𝒲(Z⁰)‖²,
+e_lat = √L. Rule (fixed before the run): mamba / mask reaches Dice ≥ 95 on every prompt within 100 steps.
+
+**Results.** Frozen 78.59 (sp0.2 37.57).
+
+| Arm | Step 10 mean | Step 10 sp0.2 | Step 100 mean | Step 100 sp0.2 | Gain over frozen (step 100) |
+|---|---|---|---|---|---|
+| direct / mask | 93.43 | 76.72 | 98.08 | 98.08 | +19.49 |
+| mamba / mask | 96.35 | 91.34 | 98.07 | 98.05 | +19.48 |
+| mamba_original / mask | 95.03 | 85.33 | 98.07 | 98.05 | +19.48 |
+| linear / mask | 96.87 | 93.85 | 98.06 | 98.01 | +19.47 |
+| mamba / latent | 80.79 | 41.20 | 89.55 | 63.54 | +10.96 |
+| mamba_original / latent | 79.57 | 39.08 | 87.40 | 55.16 | +8.81 |
+| linear / latent | 81.05 | 42.21 | 85.14 | 48.98 | +6.55 |
+
+Paired, mask signal, step 10: mamba − direct +2.93 [+2.48, +3.34]; linear − direct +3.44 [+2.99, +3.90].
+Step 100: all within −0.02 of direct.
+
+Answer: **the refiner learns the correction** (rule passes).
+- With the mask signal every refiner reaches the direct ceiling, faster than direct.
+- The unchanged E9 refiner also learns it, more slowly at the start.
+- No refiner copies the exact T2 latent (e_lat 0.61–0.78), but each finds another correction with the same mask.
+- Mamba has no advantage over linear with the useful signal; it copies the latent target better (89.55 against 85.14).
+
+In the outcome table of the five-test plan: "both improve". The refiner and the latent are capable; the objective
+is the bottleneck. Next: T5, a label-free term that separates missed foreground from background.
 
 ### 2026-12-25 10:43 IST — T3: loss direction analysis
 

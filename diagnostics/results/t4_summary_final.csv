@@ -1,0 +1,8 @@
+signal,variable,dice,fn_pct,fp_pct,e_lat,first95
+latent,linear,85.143,20.128,1.741,0.781,49.644
+latent,mamba,89.547,15.129,1.279,0.684,48.716
+latent,mamba_original,87.396,17.644,1.191,0.609,49.236
+mask,direct,98.08,2.094,1.739,,9.584
+mask,linear,98.058,2.125,1.75,,8.492
+mask,mamba,98.071,2.114,1.736,,9.232
+mask,mamba_original,98.068,2.103,1.753,,10.032
