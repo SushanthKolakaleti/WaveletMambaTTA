@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 14:50 IST (T6A entry)
+**Updated:** 2026-12-25 14:58 IST (T6B entry)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -31,7 +31,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 12 | T4: supervised refiner test | branch `T4(Supervised-refiner-test)`, folder `diagnostics/` | With a correct per-image signal, does the refiner reach what direct optimization reaches? | Yes: with the GT mask loss every refiner reaches 98.07 (direct 98.08) on every prompt, and faster (step 10: mamba +2.93 over direct). No refiner copies the exact T2 latent (e_lat 0.61–0.78), but each finds another correction with the same mask. Mamba has no advantage over linear. | Refiner and latent are capable; the objective is the bottleneck. Design a label-free term for missed foreground (T5). |
 | 13 | T5: label-free target for missed foreground (pre-check) | branch `T5(Missed-foreground-objective)`, folder `diagnostics/` | Is there a label-free target that adds missed polyp without adding extra pixels? | No target passed. The embedding-prototype target recovers 83% of missed pixels on sp0.2 with 91% precision (37.94 → 89.10), but adds wrong labels on perfect and loose boxes (pp −8.45). A gate (edge occupancy) chosen on images 0–99 fails on held-out images 100–199 (pp −0.91; sp0.2 +6.72). No objective was run. | Find a label-free gate that detects a box cutting the polyp (pre-check on new held-out images). |
 | 14 | T6A: expanded-box response gate | branch `T6A(Expanded-box-response-gate)`, folder `diagnostics/` | Does the frozen mask's response to a 20% larger box tell when the T5 prototype target should be applied? | No (rule fails). The prototype target helps almost only on shrunk boxes (useful in 93–98% of sp cases, 0–2% of pp/lp). s_A (share of candidates confirmed by the larger box): AUC 0.71, lp0.2 −5.37. growth (|E|/|M⁰|): AUC 0.80, pp unchanged, but lp0.2 −10.60, because loose boxes also grow. The polyp share of the added pixels separates the cases (96–99.9% sp vs 0.6–9.6%), but needs GT. | Test where the prototype candidates lie relative to the box (T6B). |
-| 15 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 15 | T6B: prototype position gate | branch `T6B(Prototype-spatial-distribution-gate)`, folder `diagnostics/` | Does the position of the prototype candidates relative to the box tell when the T5 prototype target should be applied? | No (rule fails). R_out (share of candidates outside the box): AUC 0.46; about half of the candidates lie outside the box on every prompt. out_mass (outside candidates / frozen mask size): AUC 0.84, sp0.2 +48.36, but misses sp0.1 (−0.08) and loses −0.55 to −1.51 on pp/lp. Outside candidates are background on pp/lp (precision 0.0–0.2%) and polyp on sp0.2 (82%). | Test MedSAM's predicted IoU (T6C). |
+| 16 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -405,6 +406,49 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 14:55 IST — T6B: position of the prototype candidates as the gate
+
+Branch `T6B(Prototype-spatial-distribution-gate)`, folder `diagnostics/`. Report: `diagnostics/T6B_REPORT.md`.
+
+**Why this experiment.** T6A failed because a larger box also grows the mask on loose boxes. T6B asks where the
+prototype candidates lie. If the box cuts the polyp, the missed polyp lies outside the box, so many candidates should
+lie outside it. On a perfect or loose box, outside candidates should be background.
+
+**The experiment.** BKAI training images 200–299, 5 prompts, seed 0 (500 cases; the T6A cases). GT scores only. The T5
+prototype method is frozen. The evaluation and the rule are the shared `gates.py` (see the T6A entry).
+- C = proto \ M⁰; V1 = M⁰ ∪ proto (the ungated T5 target).
+- **R_out** = |C outside b| / |C| (0 if C is empty). Primary score; higher → apply V1.
+- **out_mass** = |C outside b| / |M⁰|. Secondary score.
+- Rule: pass if (a) sp0.1 and sp0.2 gain CI > 0, (b) pp, lp0.1, lp0.2 gain ≥ −0.5, (c) AUC ≥ 0.75.
+
+Legend: b = given box; M⁰ = frozen mask; proto = T5 prototype test; V1 = the T5 prototype target without a gate.
+
+**Results.** Where the candidates lie:
+
+| Prompt | V1 gain | Useful cases | R_out | out_mass | Precision inside b | Precision outside b |
+|---|---|---|---|---|---|---|
+| pp | −9.29 | 2% | 0.56 | 0.24 | 21.0% | 0.2% |
+| lp0.1 | −12.00 | 0% | 0.45 | 0.27 | 6.2% | 0.0% |
+| lp0.2 | −13.23 | 0% | 0.49 | 0.31 | 2.9% | 0.0% |
+| sp0.1 | +17.43 | 93% | 0.51 | 0.54 | 92.7% | 45.9% |
+| sp0.2 | +52.09 | 98% | 0.63 | 2.21 | 98.2% | 82.2% |
+
+Gated Dice (frozen → gated, gain; gate on):
+
+| Gate (AUC) | pp | lp0.1 | lp0.2 | sp0.1 | sp0.2 | Rule |
+|---|---|---|---|---|---|---|
+| R_out (0.461) | 96.78 → 87.54, −9.24 (87%) | 96.62 → 84.92, −11.70 (71%) | 91.83 → 78.85, −12.98 (69%) | 70.90 → 88.32, +17.43 (100%) | 36.90 → 88.99, +52.09 (98%) | fails (b), (c) |
+| out_mass (0.843) | 96.78 → 96.23, −0.55 (1%) | 96.62 → 95.55, −1.07 (2%) | 91.83 → 90.32, −1.51 (3%) | 70.90 → 70.82, −0.08 (7%) | 36.90 → 85.25, +48.36 (87%) | fails (a), (b) |
+
+Legend: gain in Dice points, paired by image; gate on = share of cases where V1 is applied. CIs, precision, recall and
+added FP: T6B_REPORT.md.
+
+Answer: **T6B fails.** R_out does not separate the cases, because about half of the candidates lie outside the box on
+every prompt. out_mass separates the cases (AUC 0.84) and gets most of the sp0.2 gain, but misses sp0.1, and the few
+pp/lp cases it turns on cost more than 0.5 points. The position of a candidate alone does not identify it as polyp.
+
+Next: T6C, MedSAM's predicted IoU.
 
 ### 2026-12-25 14:41 IST — T6A: expanded-box response as the gate
 
