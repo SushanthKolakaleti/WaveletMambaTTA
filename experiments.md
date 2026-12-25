@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 14:58 IST (T6B entry)
+**Updated:** 2026-12-25 15:08 IST (T6C entry, end of the gate stage)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -32,7 +32,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 13 | T5: label-free target for missed foreground (pre-check) | branch `T5(Missed-foreground-objective)`, folder `diagnostics/` | Is there a label-free target that adds missed polyp without adding extra pixels? | No target passed. The embedding-prototype target recovers 83% of missed pixels on sp0.2 with 91% precision (37.94 → 89.10), but adds wrong labels on perfect and loose boxes (pp −8.45). A gate (edge occupancy) chosen on images 0–99 fails on held-out images 100–199 (pp −0.91; sp0.2 +6.72). No objective was run. | Find a label-free gate that detects a box cutting the polyp (pre-check on new held-out images). |
 | 14 | T6A: expanded-box response gate | branch `T6A(Expanded-box-response-gate)`, folder `diagnostics/` | Does the frozen mask's response to a 20% larger box tell when the T5 prototype target should be applied? | No (rule fails). The prototype target helps almost only on shrunk boxes (useful in 93–98% of sp cases, 0–2% of pp/lp). s_A (share of candidates confirmed by the larger box): AUC 0.71, lp0.2 −5.37. growth (|E|/|M⁰|): AUC 0.80, pp unchanged, but lp0.2 −10.60, because loose boxes also grow. The polyp share of the added pixels separates the cases (96–99.9% sp vs 0.6–9.6%), but needs GT. | Test where the prototype candidates lie relative to the box (T6B). |
 | 15 | T6B: prototype position gate | branch `T6B(Prototype-spatial-distribution-gate)`, folder `diagnostics/` | Does the position of the prototype candidates relative to the box tell when the T5 prototype target should be applied? | No (rule fails). R_out (share of candidates outside the box): AUC 0.46; about half of the candidates lie outside the box on every prompt. out_mass (outside candidates / frozen mask size): AUC 0.84, sp0.2 +48.36, but misses sp0.1 (−0.08) and loses −0.55 to −1.51 on pp/lp. Outside candidates are background on pp/lp (precision 0.0–0.2%) and polyp on sp0.2 (82%). | Test MedSAM's predicted IoU (T6C). |
-| 16 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 16 | T6C: predicted-IoU gate | branch `T6C(Predicted-IoU-gate)`, folder `diagnostics/` | Does MedSAM's own predicted IoU tell when the T5 prototype target should be applied? | No (rule fails, AUC 0.60). The predicted IoU stays at 0.48–0.54 on every prompt, while the actual IoU ranges from 0.23 (sp0.2) to 0.94 (pp); Spearman 0.36. The best τ turns the gate on for 89–98% of cases (pp −7.18, lp0.2 −13.02). No gate of T6A–T6C passed, so none goes to confirmation on images 300–399. | Decision by the author: the gate stage gave no label-free gate. |
+| 17 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -406,6 +407,50 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 15:05 IST — T6C: MedSAM's predicted IoU as the gate (end of the gate stage)
+
+Branch `T6C(Predicted-IoU-gate)`, folder `diagnostics/`. Report: `diagnostics/T6C_REPORT.md`.
+
+**Why this experiment.** T6A and T6B failed. The mask decoder also outputs a predicted IoU for its own mask. If that
+prediction is low when the box cuts the polyp, it is a gate that costs nothing.
+
+**The experiment.** BKAI training images 200–299, 5 prompts, seed 0 (500 cases; the T6A/T6B cases). GT scores only. The
+T5 prototype method is frozen. The evaluation and the rule are the shared `gates.py` (see the T6A entry).
+- pred_IoU = the decoder's `iou_predictions` output for b (`multimask_output=False`); with several boxes, the minimum.
+- **s_C** = 1 − pred_IoU. Gate score; higher → apply V1. true_IoU = |M⁰ ∩ G| / |M⁰ ∪ G| checks pred_IoU.
+- Rule: pass if (a) sp0.1 and sp0.2 gain CI > 0, (b) pp, lp0.1, lp0.2 gain ≥ −0.5, (c) AUC ≥ 0.75.
+
+Legend: b = given box; M⁰ = frozen mask; G = ground truth; V1 = M⁰ ∪ proto, the T5 prototype target without a gate.
+
+**Results.**
+
+| Prompt | pred_IoU (mean ± SD) | true_IoU | Frozen → gated | Gain | Gate on |
+|---|---|---|---|---|---|
+| pp | 0.544 ± 0.045 | 0.938 | 96.78 → 89.60 | −7.18 | 89% |
+| lp0.1 | 0.518 ± 0.044 | 0.935 | 96.62 → 85.22 | −11.40 | 96% |
+| lp0.2 | 0.479 ± 0.058 | 0.852 | 91.83 → 78.81 | −13.02 | 98% |
+| sp0.1 | 0.518 ± 0.051 | 0.555 | 70.90 → 88.09 | +17.19 | 96% |
+| sp0.2 | 0.481 ± 0.052 | 0.230 | 36.90 → 87.19 | +50.29 | 96% |
+
+Legend: gain in Dice points, paired by image; gate on = share of cases where V1 is applied. AUC 0.601; τ = 0.390 (the
+5% quantile); Spearman(pred_IoU, true_IoU) = 0.36 over all cases. CIs, precision, recall, added FP: T6C_REPORT.md.
+
+Answer: **T6C fails.** The predicted IoU does not follow the box error, so the best τ turns the gate on almost
+everywhere, which equals the ungated V1. A likely cause (not tested): MedSAM fine-tuned the decoder for masks only, so
+the IoU head kept SAM's weights.
+
+**End of the gate stage.** No gate passed on images 200–299, so none goes to confirmation on images 300–399.
+
+| Gate | AUC | (a) | (b) | (c) |
+|---|---|---|---|---|
+| T6A s_A | 0.711 | pass | fail | fail |
+| T6A growth | 0.801 | pass | fail | pass |
+| T6B R_out | 0.461 | pass | fail | fail |
+| T6B out_mass | 0.843 | fail | fail | pass |
+| T6C s_C | 0.601 | pass | fail | fail |
+
+Every gate fails (b): on perfect or loose boxes it turns V1 on often enough to cost more than 0.5 points.
 
 ### 2026-12-25 14:55 IST — T6B: position of the prototype candidates as the gate
 
