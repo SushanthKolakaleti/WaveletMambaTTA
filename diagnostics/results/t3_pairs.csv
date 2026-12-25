@@ -1,0 +1,6 @@
+term,cos_pair
+dcr_s|em,-0.001
+dcr_w|rseg,-0.0
+kl_s|dcr_s,0.122
+kl_s|em,-0.0
+kl_w|dcr_w,0.408

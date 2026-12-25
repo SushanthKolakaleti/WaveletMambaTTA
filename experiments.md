@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 10:48 IST (T2 entry)
+**Updated:** 2026-12-25 10:58 IST (T3 entry)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -27,7 +27,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 8 | Option 2: L1 and L1B (finished 2026-12-22 16:59) | same worktree, `run_option2.sh` | Does B add to CEB? | No. L1 81.92 (= E1), L1B 80.88: −1.05 (CI [−1.29, −0.81]). B gains on loose boxes (lp0.1 +0.19) and loses on shrunk boxes (sp0.1 −2.10, sp0.2 −3.66). | B pulls toward a consensus that misses the same polyp region, so it blocks the recovery CEB gives on shrunk boxes. Before another loss, test whether the refiner and the latent can carry the needed correction at all (T1–T5). |
 | 9 | T1: architecture compatibility | branch `T1(Mamba-architecture-compatibility)`, folder `diagnostics/` | Can the refiner carry a correction at all, given a correct (GT) signal? | Yes for mamba with LayerNorm: the signal reaches every part by step 2, sp0.2 rises from 37.57 to 91.50 in 10 GT steps, and the correction stays inside the region (error 0.018, 0.7% leak; linear leaks 10%). Limit: every correction lies in a ≤ 33-dimensional subspace per position. | Measure the correction MedSAM needs (T2, oracle on Z), including its rank. |
 | 10 | T2: oracle latent optimization | branch `T2(Oracle-latent-optimization)`, folder `diagnostics/` | Can the frozen decoder give the correct mask from some embedding, for every box? | Yes: Z optimized with the GT loss reaches 98.08 on every prompt (frozen 78.59), and recovers the polyp outside a shrunk box (missed pixels outside the box 51.17% → 2.01% on sp0.2). Shrunk boxes need a large change (d_rel 0.50 vs 0.13 for pp). The Adam oracle correction is spread over the grid and has rank90 72–122 (> 33). | Test the loss terms against this oracle direction (T3). |
-| 11 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 11 | T3: loss direction analysis | branch `T3(Loss-direction-analysis)`, folder `diagnostics/` | Do the label-free terms push Z toward the T2 correction? | No. KL and DCR (spatial and wavelet) are blind to the mask (cos with the GT gradient 0.000; a 2% step changes P by < 0.003); DCR points away from the oracle in 94% of cases and dominates E1. em and rseg move the mask but raise P on missed and extra pixels alike (em +0.151 / +0.140). The terms do not conflict. | The objective is the broken link. Check that the refiner learns a supervised correction (T4), then design a term that separates missed foreground from background (T5). |
+| 12 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -401,6 +402,50 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 10:43 IST — T3: loss direction analysis
+
+Branch `T3(Loss-direction-analysis)`, folder `diagnostics/`. Report: `diagnostics/T3_REPORT.md`.
+
+**Why this experiment.** T1 (the refiner can carry a correction) and T2 (the decoder can give the correct mask from
+some embedding) left one link of architecture → latent → objective untested: do the label-free terms push the
+embedding toward the needed correction, and do they conflict?
+
+**The experiment.** The 250 T2 cases (BKAI training images 0–49, 5 prompts, seed 0). Each term's gradient g at Z⁰ with
+respect to Z. Terms: kl_s, dcr_s (E1); kl_w, dcr_w (E4, w_s = ¼); em (weight 10⁻⁴); rseg (weight 3); the objectives
+E1, E4, E18. References: gt (BCE + Dice on GT) and oracle (Z* − Z⁰, Z* from T2).
+- cos_o = cos(−g, Z* − Z⁰); cos_gt = cos(g, g_gt).
+- 2% step: Z_s = Z⁰ − ηg, η = 0.02‖Z⁰‖/‖g‖; dP = P(Z_s) − P⁰ averaged over missed (dP_fn), extra (dP_fp) and correct
+  (dP_tp) pixels.
+- Rule (fixed before the run): useful if cos_o > 0 in ≥ 60% of cases and dP_fn > dP_fp.
+
+**Results.**
+
+| Term | cos_o | Cases cos_o > 0 | cos_gt | dP_fn | dP_fp | Rule |
+|---|---|---|---|---|---|---|
+| gt (reference) | +0.109 | 100% | 1 | +0.139 | −0.186 | — |
+| E1 | −0.036 | 5% | +0.016 | +0.018 | +0.026 | fails |
+| kl_s | −0.001 | 44% | 0.000 | 0.000 | 0.000 | fails |
+| dcr_s | −0.039 | 6% | 0.000 | −0.003 | −0.002 | fails |
+| em | +0.042 | 70% | +0.210 | +0.151 | +0.140 | fails |
+| E4 | −0.003 | 11% | +0.008 | +0.010 | +0.014 | fails |
+| kl_w | 0.000 | 42% | 0.000 | 0.000 | 0.000 | fails |
+| dcr_w | −0.006 | 6% | 0.000 | 0.000 | −0.001 | fails |
+| rseg | +0.055 | 75% | +0.280 | +0.103 | +0.087 | fails |
+| E18 | +0.012 | 69% | +0.137 | +0.054 | +0.048 | fails |
+
+Legend: terms as above. Conflicts (mean gradient cosine): kl_s|dcr_s +0.12, kl_w|dcr_w +0.41, dcr_s|em 0.00,
+dcr_w|rseg 0.00.
+
+Answer: **no label-free term gives a useful direction; the objective is the broken link.**
+- KL and DCR are blind to the mask: orthogonal to the GT gradient, no effect on P, and independent of the box.
+- DCR dominates the E1 gradient (0.029 of 0.030) and points away from the oracle in 94% of cases.
+- em and rseg move the mask, but they grow it on missed and extra pixels alike.
+- On sp0.2, em, rseg and E18 are orthogonal to the oracle; E1 points away from it (−0.051).
+- The terms do not conflict; the signal for the missed region is missing.
+
+Next: T4 (does the refiner learn a supervised correction?), then T5 (a term that separates missed foreground from
+background).
 
 ### 2026-12-25 10:40 IST — T2: oracle latent optimization
 
