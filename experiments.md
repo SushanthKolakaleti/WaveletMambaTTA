@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 10:30 IST (Option 2 result; T1 entry)
+**Updated:** 2026-12-25 10:48 IST (T2 entry)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -26,7 +26,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 7 | Loss pre-checks | worktree `WaveletMambaTTA_losses/L`, branch `L(Corrective-loss-candidates)`, folder `losscheck/` | Do candidate losses A–D give a signal that does not repeat the frozen errors? | 100 train images × 5 prompts. Only B passes both pre-check rules. A, B and D consensus targets beat frozen by +0.27 to +0.35 only, and none improves sp0.2. CEB points toward the GT gradient in 66% of cases; A 41%, B 52%, C 32%, D 54%. Details: `losscheck/PRECHECK_REPORT.md`. | B is the only candidate worth a test. Run Option 2. |
 | 8 | Option 2: L1 and L1B (finished 2026-12-22 16:59) | same worktree, `run_option2.sh` | Does B add to CEB? | No. L1 81.92 (= E1), L1B 80.88: −1.05 (CI [−1.29, −0.81]). B gains on loose boxes (lp0.1 +0.19) and loses on shrunk boxes (sp0.1 −2.10, sp0.2 −3.66). | B pulls toward a consensus that misses the same polyp region, so it blocks the recovery CEB gives on shrunk boxes. Before another loss, test whether the refiner and the latent can carry the needed correction at all (T1–T5). |
 | 9 | T1: architecture compatibility | branch `T1(Mamba-architecture-compatibility)`, folder `diagnostics/` | Can the refiner carry a correction at all, given a correct (GT) signal? | Yes for mamba with LayerNorm: the signal reaches every part by step 2, sp0.2 rises from 37.57 to 91.50 in 10 GT steps, and the correction stays inside the region (error 0.018, 0.7% leak; linear leaks 10%). Limit: every correction lies in a ≤ 33-dimensional subspace per position. | Measure the correction MedSAM needs (T2, oracle on Z), including its rank. |
-| 10 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 10 | T2: oracle latent optimization | branch `T2(Oracle-latent-optimization)`, folder `diagnostics/` | Can the frozen decoder give the correct mask from some embedding, for every box? | Yes: Z optimized with the GT loss reaches 98.08 on every prompt (frozen 78.59), and recovers the polyp outside a shrunk box (missed pixels outside the box 51.17% → 2.01% on sp0.2). Shrunk boxes need a large change (d_rel 0.50 vs 0.13 for pp). The Adam oracle correction is spread over the grid and has rank90 72–122 (> 33). | Test the loss terms against this oracle direction (T3). |
+| 11 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -400,6 +401,58 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 10:40 IST — T2: oracle latent optimization
+
+Branch `T2(Oracle-latent-optimization)`, folder `diagnostics/`. Report: `diagnostics/T2_REPORT.md`.
+
+**Why this experiment.** T1 showed that the refiner can carry a correction when the signal is correct. T2 checks the
+second link (the latent): can the frozen MedSAM decoder give the correct mask from some embedding, for every box
+type, also when much of the polyp lies outside a shrunk box? It also measures the size, spread and rank of the
+needed correction, because T1 found that a refiner correction lies in a ≤ 33-dimensional subspace per position.
+
+**The experiment.** BKAI training images 0–49, 5 prompts, seed 0 (250 cases). Adam lr 5 × 10⁻³, 100 fixed steps.
+
+| Arm ID | Baseline | What changed | Target | What updates | Steps | What carries forward |
+|---|---|---|---|---|---|---|
+| oracle_kn | frozen | Z optimized with BCE + Dice on GT; magnitude preservation (as the method) | GT mask | Z (1,048,576) | 100 fixed | nothing |
+| oracle_free | oracle_kn | no magnitude preservation | GT mask | Z | 100 fixed | nothing |
+
+Legend: frozen = MedSAM without adaptation on the same cases. GT = ground truth (diagnostic only).
+
+- FN% = 100|G \ M|/|G|, FP% = 100|M \ G|/|G|, FN_out% = missed pixels outside the box, as % of |G|.
+- d_rel = mean_i ‖Ẑ_i − Z⁰_i‖/‖Z⁰_i‖. dU = 𝒲(Ẑ) − 𝒲(Z⁰) (1024 positions × 1024 values); rank90 = singular
+  values holding 90% of its energy; share_in = energy share inside the GT region; region_frac = position share inside.
+- Rule (fixed before the run): the latent can carry the correction if oracle_kn reaches Dice ≥ 95 on every prompt.
+
+**Results** (oracle_kn; oracle_free within 0.8 points at every step):
+
+| Step | pp | lp0.1 | lp0.2 | sp0.1 | sp0.2 | Mean | Gain over frozen |
+|---|---|---|---|---|---|---|---|
+| 0 (frozen) | 97.27 | 97.11 | 92.25 | 68.75 | 37.57 | 78.59 | — |
+| 10 | 98.05 | 98.04 | 98.01 | 96.31 | 76.73 | 93.43 | +14.84 |
+| 25 | 98.07 | 98.07 | 98.06 | 97.99 | 97.42 | 97.92 | +19.33 |
+| 100 | 98.08 | 98.08 | 98.08 | 98.08 | 98.08 | 98.08 | +19.49 |
+
+| Prompt | FN_out% frozen → step 100 | d_rel | rank90 | share_in |
+|---|---|---|---|---|
+| pp | 0.23 → 0.22 | 0.13 | 85 | 0.21 |
+| lp0.2 | 0.00 → 0.00 | 0.21 | 122 | 0.11 |
+| sp0.1 | 19.65 → 1.57 | 0.36 | 88 | 0.05 |
+| sp0.2 | 51.17 → 2.01 | 0.50 | 72 | 0.05 |
+
+Legend: region_frac = 0.053 for all prompts.
+
+Answer: **the latent can carry the correction** (rule passes on every prompt).
+- Every prompt reaches 98.08 with the same errors (FN 2.1%, FP 1.7%): a resolution limit of the decoder output.
+- The box does not limit the mask: the embedding recovers the half of the polyp outside an sp0.2 box.
+- Shrunk boxes need a large change (d_rel 0.50); 10 steps (d_rel 0.20) give only 76.73 on sp0.2.
+- Magnitude preservation does not limit the correction.
+- The Adam oracle correction is spread over the whole grid (share_in = region_frac) and has rank90 72–122, above the
+  ≤ 33 dimensions of a refiner correction. Other corrections give the same mask, so T4 tests whether the refiner
+  finds one.
+
+Next: T3 compares the gradient of each label-free loss term with this oracle direction.
 
 ### 2026-12-25 10:23 IST — T1: architecture compatibility of the refiner
 
