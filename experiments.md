@@ -1,6 +1,6 @@
 # Experiments
 
-**Updated:** 2026-12-25 11:48 IST (T5 entry)
+**Updated:** 2026-12-25 14:50 IST (T6A entry)
 
 The experimental plan of the deck (Part 11) is implemented one component at a time. Each stage
 answers one question. A stage starts only after the previous stage has a result.
@@ -30,7 +30,8 @@ E1 is the journal name for CBES, the method arm of LatentCompression E12 (the co
 | 11 | T3: loss direction analysis | branch `T3(Loss-direction-analysis)`, folder `diagnostics/` | Do the label-free terms push Z toward the T2 correction? | No. KL and DCR (spatial and wavelet) are blind to the mask (cos with the GT gradient 0.000; a 2% step changes P by < 0.003); DCR points away from the oracle in 94% of cases and dominates E1. em and rseg move the mask but raise P on missed and extra pixels alike (em +0.151 / +0.140). The terms do not conflict. | The objective is the broken link. Check that the refiner learns a supervised correction (T4), then design a term that separates missed foreground from background (T5). |
 | 12 | T4: supervised refiner test | branch `T4(Supervised-refiner-test)`, folder `diagnostics/` | With a correct per-image signal, does the refiner reach what direct optimization reaches? | Yes: with the GT mask loss every refiner reaches 98.07 (direct 98.08) on every prompt, and faster (step 10: mamba +2.93 over direct). No refiner copies the exact T2 latent (e_lat 0.61–0.78), but each finds another correction with the same mask. Mamba has no advantage over linear. | Refiner and latent are capable; the objective is the bottleneck. Design a label-free term for missed foreground (T5). |
 | 13 | T5: label-free target for missed foreground (pre-check) | branch `T5(Missed-foreground-objective)`, folder `diagnostics/` | Is there a label-free target that adds missed polyp without adding extra pixels? | No target passed. The embedding-prototype target recovers 83% of missed pixels on sp0.2 with 91% precision (37.94 → 89.10), but adds wrong labels on perfect and loose boxes (pp −8.45). A gate (edge occupancy) chosen on images 0–99 fails on held-out images 100–199 (pp −0.91; sp0.2 +6.72). No objective was run. | Find a label-free gate that detects a box cutting the polyp (pre-check on new held-out images). |
-| 14 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
+| 14 | T6A: expanded-box response gate | branch `T6A(Expanded-box-response-gate)`, folder `diagnostics/` | Does the frozen mask's response to a 20% larger box tell when the T5 prototype target should be applied? | No (rule fails). The prototype target helps almost only on shrunk boxes (useful in 93–98% of sp cases, 0–2% of pp/lp). s_A (share of candidates confirmed by the larger box): AUC 0.71, lp0.2 −5.37. growth (|E|/|M⁰|): AUC 0.80, pp unchanged, but lp0.2 −10.60, because loose boxes also grow. The polyp share of the added pixels separates the cases (96–99.9% sp vs 0.6–9.6%), but needs GT. | Test where the prototype candidates lie relative to the box (T6B). |
+| 15 | Next (planned) | — | How can refinement recover missed polyp pixels with shrunk boxes without adding extra pixels? | — | The pre-checks show that the dominant error with shrunk boxes is missed pixels that every view repeats (95–96% on sp0.2). |
 
 Legend:
 - **E0**: frozen MedSAM. **E1**: CEB-MedSAM, the embedding Z optimized directly (conference method). **E1w–E18**: see Section 3.
@@ -404,6 +405,53 @@ the data are the BKAI test set (200 images), MedSAM ViT-B, clean images. Arms ar
 "Arms added after the plan". Metric: Dice = 200 |M ∩ G| / (|M| + |G|), mask M, ground truth G. Gain = arm Dice −
 baseline Dice in Dice points, paired by image; 95% CI = paired bootstrap. pp = perfect box; lpS / spS = each side
 moved out / in by S × box size. "Mean" = mean of the five prompts.
+
+### 2026-12-25 14:41 IST — T6A: expanded-box response as the gate
+
+Branch `T6A(Expanded-box-response-gate)`, folder `diagnostics/`. Report: `diagnostics/T6A_REPORT.md`.
+
+**Why this experiment.** T5 found a label-free source of missed polyp: the embedding-prototype test recovers 83% of the
+missed pixels on sp0.2 with 91% precision. Applied to every case, it adds wrong pixels on perfect and loose boxes
+(pp −8.45), and the T5 gate (edge occupancy) did not generalize. The next stage tests three gates independently on new
+images (T6A–T6C), with the prototype method frozen; no loss and no refiner. T6A asks: if a box cuts the polyp, does a
+20% larger box reveal more of it, in the same place as the prototype candidates?
+
+**The experiment.** BKAI training images 200–299 (not used before), 5 prompts, seed 0 (500 cases). GT scores only.
+- proto = T5 prototype test (unchanged); C = proto \ M⁰; V1 = M⁰ ∪ proto (the ungated T5 target).
+- M_exp = frozen mask from b with each side out by 20%; E = M_exp \ M⁰.
+- **s_A** = |E ∩ C| / |C| (primary score; higher → apply V1). **growth** = |E| / |M⁰| (secondary).
+- gain = Dice(V1) − Dice(M⁰); useful if gain > 0, harmful if gain < 0.
+- Rule (fixed in `gates.py` before the run; the same for T6A–T6C): AUC = P(score useful > score harmful); τ = score
+  quantile (5–95%) with the highest mean gated Dice on these images; gated target = V1 if score > τ, else M⁰.
+  Pass if (a) gated Dice beats frozen on sp0.1 and sp0.2 (CI > 0), (b) gain ≥ −0.5 on pp, lp0.1, lp0.2, (c) AUC ≥ 0.75.
+  A pass selects the gate for confirmation on images 300–399.
+
+Legend: b = given box; M⁰ = frozen mask; G = ground truth; V1 = the T5 prototype target without a gate.
+
+**Results.** Where V1 helps:
+
+| Prompt | V1 gain | Useful cases | Polyp share of E | s_A | growth |
+|---|---|---|---|---|---|
+| pp | −9.29 | 2% | 9.6% | 0.37 | 0.19 |
+| lp0.1 | −12.00 | 0% | 2.1% | 0.47 | 0.64 |
+| lp0.2 | −13.23 | 0% | 0.6% | 0.42 | 1.01 |
+| sp0.1 | +17.43 | 93% | 96.2% | 0.74 | 0.82 |
+| sp0.2 | +52.09 | 98% | 99.9% | 0.55 | 2.12 |
+
+Gated Dice (frozen → gated, gain):
+
+| Gate (AUC) | pp | lp0.1 | lp0.2 | sp0.1 | sp0.2 | Rule |
+|---|---|---|---|---|---|---|
+| s_A (0.711) | 96.78 → 95.85, −0.93 | 96.62 → 92.96, −3.66 | 91.83 → 86.46, −5.37 | 70.90 → 89.02, +18.13 | 36.90 → 86.45, +49.55 | fails (b), (c) |
+| growth (0.801) | 96.78 → 96.78, 0.00 | 96.62 → 90.87, −5.74 | 91.83 → 81.23, −10.60 | 70.90 → 86.66, +15.77 | 36.90 → 88.99, +52.09 | fails (b) |
+
+Legend: gain in Dice points, paired by image. Full tables with CIs, precision, recall and added FP: T6A_REPORT.md.
+
+Answer: **T6A fails.** A gate must recognize a box that cuts the polyp, because V1 helps almost only then. s_A does not
+separate the cases. growth keeps pp unchanged but also fires on loose boxes, where a larger box adds background.
+The polyp share of the added pixels would separate the cases, but it needs the ground truth.
+
+Next: T6B, the position of the prototype candidates relative to the box.
 
 ### 2026-12-25 11:38 IST — T5: label-free target for missed foreground (pre-check)
 
